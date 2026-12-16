@@ -305,7 +305,7 @@ dialog.modal[open] { animation: modalIn .28s ease-out; }
   border: 2px solid rgba(212, 163, 115, .55); border-radius: 26px;
 }
 .exp-eyebrow { font-size: 12px; letter-spacing: 4px; text-transform: uppercase; color: var(--dorado); font-weight: 600; }
-.exp-titulo { font-family: 'Playfair Display', serif; font-size: 50px; line-height: 1; font-weight: 800; margin-top: 10px; }
+.exp-titulo { font-family: 'Playfair Display', serif; font-size: 44px; line-height: 1; font-weight: 800; margin-top: 10px; }
 .exp-titulo span { color: var(--dorado); font-style: italic; }
 .exp-sub { font-size: 14px; color: rgba(250, 247, 242, .75); margin-top: 10px; }
 .exp-bloque { margin-top: 22px; display: flex; flex-direction: column; gap: 9px; }

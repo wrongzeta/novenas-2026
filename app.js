@@ -1,5 +1,5 @@
 /* ════════════════════════════════════════════════════════════════════════
- *  NOVENAS MUNDIALISTAS 2026 · app.js  (v1.2 · votantes por identidad)
+ *  NOVENAS Internacionales 2026 · app.js  (v1.2 · votantes por identidad)
  *  Vanilla JS · Supabase JS v2 (solo RPC) · html2canvas · jsPDF · confetti
  * ════════════════════════════════════════════════════════════════════════ */
 'use strict';
@@ -23,19 +23,12 @@ const SS_ADMIN = 'nm26:admin';    // contraseña admin solo durante la sesión d
 const ENG = '\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}';
 const SCO = '\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}';
 const PAISES = [
-  ['Alemania','DE'],['Arabia Saudita','SA'],['Argelia','DZ'],['Argentina','AR'],['Australia','AU'],
-  ['Austria','AT'],['Bélgica','BE'],['Bolivia','BO'],['Brasil','BR'],['Cabo Verde','CV'],['Canadá','CA'],
-  ['Catar','QA'],['Chile','CL'],['China','CN'],['Colombia','CO'],['Corea del Sur','KR'],
-  ['Costa de Marfil','CI'],['Costa Rica','CR'],['Croacia','HR'],['Cuba','CU'],['Curazao','CW'],
-  ['Dinamarca','DK'],['Ecuador','EC'],['Egipto','EG'],['El Salvador','SV'],['Escocia',SCO],['España','ES'],
-  ['Estados Unidos','US'],['Filipinas','PH'],['Francia','FR'],['Ghana','GH'],['Grecia','GR'],
-  ['Guatemala','GT'],['Haití','HT'],['Honduras','HN'],['India','IN'],['Inglaterra',ENG],['Irán','IR'],
-  ['Irlanda','IE'],['Italia','IT'],['Jamaica','JM'],['Japón','JP'],['Jordania','JO'],['Líbano','LB'],
-  ['Marruecos','MA'],['México','MX'],['Nigeria','NG'],['Noruega','NO'],['Nueva Zelanda','NZ'],
-  ['Países Bajos','NL'],['Panamá','PA'],['Paraguay','PY'],['Perú','PE'],['Polonia','PL'],
-  ['Portugal','PT'],['Puerto Rico','PR'],['Reino Unido','GB'],['República Dominicana','DO'],
-  ['Senegal','SN'],['Sudáfrica','ZA'],['Suecia','SE'],['Suiza','CH'],['Tailandia','TH'],['Túnez','TN'],
-  ['Turquía','TR'],['Ucrania','UA'],['Uruguay','UY'],['Uzbekistán','UZ'],['Venezuela','VE'],['Vietnam','VN'],
+  ['Africana', '🌍'], ['Alemana', 'DE'], ['Americana', 'US'], ['Árabe', '🧆'], ['Argentina', 'AR'],
+  ['Asiática', '🥢'], ['Brasileña', 'BR'], ['Caribeña', '🌴'], ['China', 'CN'], ['Colombiana', 'CO'],
+  ['Coreana', 'KR'], ['Cubana', 'CU'], ['Española', 'ES'], ['Francesa', 'FR'], ['Griega', 'GR'],
+  ['Hawaiana', '🌺'], ['Hindú', 'IN'], ['Italiana', 'IT'], ['Japonesa', 'JP'], ['Marroquí', 'MA'],
+  ['Mediterránea', '🫒'], ['Mexicana', 'MX'], ['Peruana', 'PE'], ['Portuguesa', 'PT'], ['Tailandesa', 'TH'],
+  ['Turca', 'TR'], ['Venezolana', 'VE'],
 ];
 
 /* Códigos de error devueltos por las RPC → mensajes humanos. */
@@ -59,7 +52,7 @@ const ERRORES = {
   RESULTADOS_SELLADOS: 'Los resultados siguen sellados hasta el 24 a las 9:00 PM.',
   CLAVE_INVALIDA: 'Contraseña incorrecta.',
   BLOQUEADO: 'Demasiados intentos fallidos. Espera 15 minutos.',
-  PAIS_REQUERIDO: 'Escribe el país antes de revelarlo.',
+  PAIS_REQUERIDO: 'Escribe la temática antes de revelarla.',
   PAIS_LARGO: 'El nombre del país es demasiado largo.',
   BANDERA_LARGA: 'La bandera debe ser un solo emoji.',
   VOTO_INEXISTENTE: 'Ese voto ya no existe.',
@@ -240,7 +233,7 @@ function renderHoy() {
   }
 
   const esHoy = n.fecha === state.hoy;
-  const tema = n.es_gala ? '🏆 Gran Gala de Premiación' : temaPublico(n) || 'País Sorpresa por descubrir 🌍';
+  const tema = n.es_gala ? '🏆 Gran Gala de Premiación' : temaPublico(n) || 'Temática sorpresa por descubrir 🌍';
   const chipClase = n.votacion_abierta ? 'chip-verde' : 'chip-rojo';
   const chipTexto = esHoy ? 'Hoy' : 'Urna abierta';
   const rol = n.es_gala || (n.anfitriones_ids || []).length > 1 ? 'Anfitriones' : 'Anfitrión';
@@ -274,9 +267,9 @@ function temaYSello(n, estado) {
     return { tema: 'Temática Secreta 🔒', sello: '' };
   }
   if (estado === 'hoy') {
-    return { tema: temaPublico(n) || 'País Sorpresa 🌍', sello: '<span class="sello sello-verde">Hoy</span>' };
+    return { tema: temaPublico(n) || 'Temática sorpresa 🌍', sello: '<span class="sello sello-verde">Hoy</span>' };
   }
-  return { tema: temaPublico(n) || 'País sin revelar', sello: '<span class="sello">Votos Sellados hasta el 24 🔒</span>' };
+  return { tema: temaPublico(n) || 'Temática sin revelar', sello: '<span class="sello">Votos Sellados hasta el 24 🔒</span>' };
 }
 
 function tarjetaPasaporte(n, i) {
@@ -409,7 +402,7 @@ function abrirVoto(id) {
   $('#voto-encabezado').innerHTML = `
     <p class="eyebrow text-carmesi">Noche ${n.id} · ${esc(fechaLarga(n.fecha))}</p>
     <h3 id="voto-titulo" class="font-display text-2xl font-bold leading-tight mt-1">Novena de ${esc(n.anfitrion)}</h3>
-    <p class="text-sm font-semibold mt-1">${temaPublico(n) || 'País Sorpresa 🌍'}</p>`;
+    <p class="text-sm font-semibold mt-1">${temaPublico(n) || 'Temática sorpresa 🌍'}</p>`;
 
   const opciones = state.participantes.map((p) => opcionVotante(n, p)).join('');
   $('#voto-participante').innerHTML = `<option value="" selected disabled>Selecciona tu nombre…</option>${opciones}`;
@@ -606,9 +599,9 @@ function tarjetaAdmin(n, galaAbierta) {
     </header>
 
     <div class="grid grid-cols-[1fr_5rem] gap-2 mt-3">
-      <label class="campo"><span>País temático</span>
-        <input class="input" data-f="pais" list="lista-paises" maxlength="60" value="${esc(n.pais || '')}" placeholder="Ej. Italia" /></label>
-      <label class="campo"><span>Bandera</span>
+      <label class="campo"><span>'Sin Temática internacional</span>'
+        <input class="input" data-f="pais" list="lista-paises" maxlength="60" value="${esc(n.pais || '')}" placeholder="Ej. Italiana, Asiática…" /></label>
+      <label class="campo"><span>Emoji</span>
         <input class="input text-center text-xl" data-f="bandera" maxlength="16" value="${esc(n.bandera || '')}" placeholder="🏳️" /></label>
     </div>
 
@@ -620,13 +613,13 @@ function tarjetaAdmin(n, galaAbierta) {
     </label>
 
     <div class="mt-3 space-y-2">
-      <label class="switch-row"><span>🌍 Revelar país al público</span>
+      <label class="switch-row"><span>🌍 Revelar temática al público</span>
         <input type="checkbox" class="switch" data-f="revelado" ${revelado} /></label>
       <label class="switch-row"><span>🗳️ Abrir votación</span>
         <input type="checkbox" class="switch" data-f="abierta" ${abierta} ${bloqueo} /></label>
     </div>
 
-    <button type="button" class="btn-primario w-full mt-3" data-accion="guardar">Guardar país y PIN</button>
+    <button type="button" class="btn-primario w-full mt-3" data-accion="guardar">Guardar temática y PIN</button>
     <div class="monitor mt-4" data-monitor>${monitorHTML(n)}</div>
   </article>`;
 }
@@ -804,7 +797,7 @@ function columnaPodio(n, i) {
   return `<div class="podio-col podio-${m.c}">
     <span class="podio-emoji">${m.e}</span>
     <p class="podio-bandera">${esc(n.bandera || '🌍')}</p>
-    <p class="podio-pais">${esc(n.pais || 'País sin registrar')}</p>
+    <p class="podio-pais">${esc(n.pais || 'Temática sin registrar')}</p>
     <p class="podio-anfitrion">${esc(n.anfitrion)}</p>
     <div class="podio-base"><span class="podio-puntaje">${fmt(n.puntaje)}</span><span class="podio-pos">${m.t}</span></div>
   </div>`;
@@ -826,7 +819,7 @@ function tarjetaPremio(titulo, icono, n, k) {
 function filaRanking(n, posicion) {
   return `<tr>
     <td class="font-bold">${posicion}</td>
-    <td><b>${esc(n.bandera || '🌍')} ${esc(n.pais || 'Sin país')}</b><small>${esc(n.anfitrion)} · ${plural(n.votos, 'voto', 'votos')}</small></td>
+    <td><b>${esc(n.bandera || '🌍')} ${esc(n.pais || 'Sin temática')}</b><small>${esc(n.anfitrion)} · ${plural(n.votos, 'voto', 'votos')}</small></td>
     <td class="num">${fmt(n.prom_comida)}</td>
     <td class="num">${fmt(n.prom_ambientacion)}</td>
     <td class="num final">${fmt(n.puntaje)}</td>
@@ -839,7 +832,7 @@ function bloqueComentarios(n) {
     <header class="flex items-center gap-3">
       <span class="text-3xl">${esc(n.bandera || '🌍')}</span>
       <div>
-        <h3 class="font-display text-lg font-bold">${esc(n.pais || 'País sin registrar')}</h3>
+        <h3 class="font-display text-lg font-bold">${esc(n.pais || 'Temática sin registrar')}</h3>
         <p class="text-xs text-pino/60">Noche ${n.id} · ${esc(fechaCorta(n.fecha))} · ${esc(n.anfitrion)}</p>
       </div>
     </header>
@@ -905,7 +898,7 @@ function plantillaExport(r) {
 
   return `<div class="exp-inner">
     <p class="exp-eyebrow">Navidad en familia · 2026</p>
-    <h1 class="exp-titulo">Novenas<br><span>Mundialistas</span></h1>
+    <h1 class="exp-titulo">Novenas<br><span>Internacionales</span></h1>
     <p class="exp-sub">Resultados oficiales · Gran Gala del 24 de diciembre</p>
     <div class="exp-bloque">${top3}</div>
     ${bloqueResto}
@@ -930,7 +923,7 @@ function descargarBlob(blob, nombre) {
 async function intentarCompartir(file) {
   if (!matchMedia('(pointer: coarse)').matches || !navigator.canShare?.({ files: [file] })) return false;
   try {
-    await navigator.share({ files: [file], title: 'Novenas Mundialistas 2026' });
+    await navigator.share({ files: [file], title: 'Novenas Internacionales 2026' });
     return true;
   } catch (err) {
     return err.name === 'AbortError';
@@ -952,7 +945,7 @@ async function exportarPNG(btn) {
       onclone: (doc) => { doc.getElementById('tarjeta-export').style.left = '0'; },
     });
     const blob = await new Promise((res) => canvas.toBlob(res, 'image/png'));
-    const nombre = 'Novenas-Mundialistas-2026.png';
+    const nombre = 'Novenas-Internacionales-2026.png';
     const file = new File([blob], nombre, { type: 'image/png' });
     if (!(await intentarCompartir(file))) descargarBlob(blob, nombre);
   } catch (err) {
@@ -991,7 +984,7 @@ function exportarPDF() {
   // Encabezado
   doc.setFillColor(...C.pino); doc.rect(0, 0, W, 36, 'F');
   doc.setTextColor(...C.crema); doc.setFont('times', 'bold'); doc.setFontSize(24);
-  doc.text('Novenas Mundialistas 2026', W / 2, 17, { align: 'center' });
+  doc.text('Novenas Internacionales 2026', W / 2, 17, { align: 'center' });
   doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(...C.dorado);
   doc.text('ACTA OFICIAL DE RESULTADOS · GRAN GALA DEL 24 DE DICIEMBRE', W / 2, 27, { align: 'center' });
 
@@ -1046,7 +1039,7 @@ function exportarPDF() {
   [...r.novenas].sort((a, b) => a.id - b.id).forEach((n) => {
     espacio(15);
     doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(...C.pino);
-    doc.text(`Noche ${n.id} · ${fechaCorta(n.fecha)} · ${t(n.anfitrion)} — ${t(n.pais) || 'Sin país'} (${fmt(n.puntaje)})`, M, y);
+    doc.text(`Noche ${n.id} · ${fechaCorta(n.fecha)} · ${t(n.anfitrion)} — ${t(n.pais) || 'Sin temática'} (${fmt(n.puntaje)})`, M, y);
     y += 6;
     doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(...C.gris);
     if (!n.comentarios.length) { doc.text('Sin comentarios.', M + 4, y); y += 8; return; }
@@ -1066,9 +1059,9 @@ function exportarPDF() {
   for (let i = 1; i <= total; i += 1) {
     doc.setPage(i);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...C.gris);
-    doc.text(`Novenas Mundialistas 2026 · Página ${i} de ${total}`, W / 2, 290, { align: 'center' });
+    doc.text(`Novenas Internacionales 2026 · Página ${i} de ${total}`, W / 2, 290, { align: 'center' });
   }
-  doc.save('Acta-Novenas-Mundialistas-2026.pdf');
+  doc.save('Acta-Novenas-Internacionales-2026.pdf');
 }
 
 /* ───────────────────────── 10. EVENTOS E INICIO ───────────────────────── */
