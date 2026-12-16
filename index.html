@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#1B4332" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="description" content="Califica las novenas temáticas de la familia · Navidad 2026" />
+  <title>Novenas Mundialistas 2026</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%AD%90%3C/text%3E%3C/svg%3E" />
+
+  <!-- Tipografías -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,600;0,700;0,800;1,700&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind (CDN) + paleta del proyecto -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: { crema: '#FAF7F2', pino: '#1B4332', carmesi: '#9B2226', dorado: '#D4A373' },
+          fontFamily: {
+            display: ['"Playfair Display"', 'Georgia', 'serif'],
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+
+<body class="bg-crema text-pino font-sans antialiased min-h-screen flex flex-col">
+  <noscript><p class="p-4 text-center bg-carmesi text-white">Activa JavaScript para usar la app.</p></noscript>
+
+  <!-- ═════════ HEADER + CUENTA REGRESIVA ═════════ -->
+  <header class="hero">
+    <div class="relative max-w-3xl mx-auto px-5 pt-10 pb-16 text-center">
+      <p class="eyebrow text-dorado">Navidad en familia · Edición 2026</p>
+      <h1 class="font-display text-4xl sm:text-5xl font-extrabold leading-tight mt-2">
+        Novenas <span class="text-dorado italic">Mundialistas</span> 2026
+      </h1>
+      <p class="mt-2 text-sm text-crema/75">9 noches · 8 países secretos · 1 Gran Gala</p>
+
+      <div class="countdown mt-7" role="timer" aria-label="Cuenta regresiva para la Gran Gala">
+        <div><span data-cd="d">--</span><small>Días</small></div>
+        <div><span data-cd="h">--</span><small>Horas</small></div>
+        <div><span data-cd="m">--</span><small>Min</small></div>
+        <div><span data-cd="s">--</span><small>Seg</small></div>
+      </div>
+      <p id="countdown-label" class="mt-4 text-[11px] uppercase tracking-[.2em] text-crema/70">
+        Para la Gran Gala · 24 Dic · 9:00 PM
+      </p>
+    </div>
+  </header>
+
+  <div id="banner-config" class="hidden max-w-3xl mx-auto mt-4 mx-4 aviso aviso-error">
+    ⚙️ Falta configurar <code>SUPABASE_URL</code> y <code>SUPABASE_ANON_KEY</code> en <code>app.js</code>.
+  </div>
+
+  <!-- ═════════ VISTA PÚBLICA ═════════ -->
+  <main id="vista-publica" class="flex-1 w-full max-w-3xl mx-auto px-4 -mt-10 pb-14 space-y-10 relative z-10">
+    <section id="hoy" aria-live="polite">
+      <div class="card skeleton h-72"></div>
+    </section>
+
+    <section aria-labelledby="pasaporte-titulo">
+      <div class="section-head">
+        <h2 id="pasaporte-titulo">Pasaporte de las 9 Noches</h2>
+        <p>Cada sello es una novena. Los puntajes viajan sellados hasta la Gala.</p>
+      </div>
+      <div id="pasaporte" class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+        <div class="pasaporte-card skeleton"></div>
+        <div class="pasaporte-card skeleton"></div>
+        <div class="pasaporte-card skeleton"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ═════════ VISTA GALA (se activa sola el 24 a las 9:00 PM) ═════════ -->
+  <main id="vista-gala" class="hidden flex-1 w-full max-w-3xl mx-auto px-4 -mt-10 pb-14 space-y-10 relative z-10">
+    <section class="card text-center gala-intro">
+      <p class="eyebrow text-carmesi">24 de diciembre · 9:00 PM</p>
+      <h2 class="font-display text-3xl font-bold mt-1">Gran Gala de Premiación 🏆</h2>
+      <p class="text-sm text-pino/70 mt-2">Las urnas se abrieron. Este es el veredicto de la familia.</p>
+      <div class="grid sm:grid-cols-2 gap-2 mt-5">
+        <button id="btn-png" type="button" class="btn-primario">📲 Descargar Imagen para WhatsApp (PNG)</button>
+        <button id="btn-pdf" type="button" class="btn-sec">📄 Descargar Acta Oficial (PDF)</button>
+      </div>
+    </section>
+
+    <section aria-labelledby="t-podio">
+      <div class="section-head"><h2 id="t-podio">Podio</h2></div>
+      <div id="podio" class="podio"></div>
+    </section>
+
+    <section aria-labelledby="t-premios">
+      <div class="section-head"><h2 id="t-premios">Premios Especiales</h2></div>
+      <div id="premios" class="grid sm:grid-cols-2 gap-3"></div>
+    </section>
+
+    <section aria-labelledby="t-ranking">
+      <div class="section-head">
+        <h2 id="t-ranking">Ranking Completo</h2>
+        <p>Final = 50% comida & bebida + 50% ambientación & creatividad</p>
+      </div>
+      <div id="ranking" class="card !p-0 overflow-x-auto"></div>
+    </section>
+
+    <section aria-labelledby="t-comentarios">
+      <div class="section-head">
+        <h2 id="t-comentarios">Muro de Comentarios</h2>
+        <p>Anónimos, como se prometió.</p>
+      </div>
+      <div id="comentarios" class="space-y-4"></div>
+    </section>
+  </main>
+
+  <!-- ═════════ FOOTER ═════════ -->
+  <footer class="text-center text-xs text-pino/50 py-8 px-4">
+    <p>Hecho con 🎄 para la familia · Navidad 2026</p>
+    <button id="btn-admin" type="button" class="footer-link mt-2">Panel anfitrión</button>
+  </footer>
+
+  <!-- ═════════ MODAL: BOLETA DE VOTACIÓN ═════════ -->
+  <dialog id="modal-voto" class="modal" aria-labelledby="voto-titulo">
+    <form id="form-voto" class="modal-body" novalidate autocomplete="off">
+      <div class="flex items-start justify-between gap-3">
+        <div id="voto-encabezado"></div>
+        <button type="button" class="btn-cerrar" data-cerrar aria-label="Cerrar">✕</button>
+      </div>
+
+      <output id="voto-aviso" class="aviso hidden mt-3" aria-live="polite"></output>
+
+      <div class="grid grid-cols-[1fr_7rem] gap-3 mt-4">
+        <label class="campo">
+          <span>Tu nombre</span>
+          <input id="voto-nombre" class="input" list="lista-familia" maxlength="40" required placeholder="Ej. Abuelita" />
+        </label>
+        <label class="campo">
+          <span>PIN</span>
+          <input id="voto-pin" class="input text-center font-mono tracking-[.35em]" inputmode="numeric"
+                 maxlength="4" autocomplete="one-time-code" placeholder="••••" required />
+        </label>
+      </div>
+      <datalist id="lista-familia"></datalist>
+
+      <fieldset class="categoria mt-5">
+        <legend>🍽️ Comida & Bebida Temática <em>50%</em></legend>
+        <div class="flex items-center justify-between gap-3">
+          <div id="rating-comida" class="rating" data-label="Comida y bebida temática" data-output="out-comida"></div>
+          <output id="out-comida" class="rating-valor">—</output>
+        </div>
+      </fieldset>
+
+      <fieldset class="categoria mt-3">
+        <legend>🎨 Ambientación & Creatividad del País <em>50%</em></legend>
+        <div class="flex items-center justify-between gap-3">
+          <div id="rating-ambientacion" class="rating" data-label="Ambientación y creatividad" data-output="out-ambientacion"></div>
+          <output id="out-ambientacion" class="rating-valor">—</output>
+        </div>
+      </fieldset>
+      <p class="text-[11px] text-pino/55 mt-1">Toca la mitad izquierda de una estrella para medio punto. Mínimo 1.0.</p>
+
+      <div class="campo mt-5">
+        <label for="voto-comentario">Comentario anónimo <em class="font-normal not-italic text-pino/50">(opcional)</em></label>
+        <textarea id="voto-comentario" class="input min-h-[84px] resize-none" maxlength="280"
+                  placeholder="Una anécdota o mensaje para leer en la Gala…"></textarea>
+        <small id="voto-contador" class="block text-right text-xs text-pino/50">0/280</small>
+      </div>
+
+      <p id="voto-error" class="error hidden" role="alert"></p>
+
+      <button id="btn-enviar-voto" type="submit" class="btn-primario w-full mt-4">Sellar mi voto 🗳️</button>
+      <p class="mt-3 text-center text-[11px] text-pino/55">
+        Tu calificación queda sellada en el servidor hasta el 24 de diciembre a las 9:00 PM.
+        Nadie puede verla antes, ni siquiera el anfitrión.
+      </p>
+    </form>
+  </dialog>
+
+  <!-- ═════════ MODAL: PANEL ADMIN ═════════ -->
+  <dialog id="modal-admin" class="modal modal-ancho" aria-labelledby="admin-titulo">
+    <div class="modal-body">
+      <div class="flex items-center justify-between gap-3">
+        <h3 id="admin-titulo" class="font-display text-2xl font-bold">Panel del Anfitrión</h3>
+        <button type="button" class="btn-cerrar" data-cerrar aria-label="Cerrar">✕</button>
+      </div>
+
+      <form id="form-login" class="mt-4 space-y-3">
+        <label class="campo">
+          <span>Contraseña maestra</span>
+          <input id="admin-clave" type="password" class="input" autocomplete="current-password" required minlength="8" />
+        </label>
+        <p id="login-error" class="error hidden" role="alert"></p>
+        <button class="btn-primario w-full" type="submit">Entrar</button>
+      </form>
+
+      <div id="admin-panel" class="hidden mt-4">
+        <div class="aviso aviso-info">🙈 Monitor ciego: aquí ves <b>quién</b> votó, nunca <b>cuánto</b> calificó.</div>
+        <datalist id="lista-paises"></datalist>
+        <div id="admin-dias" class="mt-4 space-y-4"></div>
+        <button id="btn-salir" type="button" class="btn-sec w-full mt-5">Cerrar sesión</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Toast + plantilla de exportación (fuera de pantalla) -->
+  <output id="toast" class="toast" aria-live="polite"></output>
+  <div id="tarjeta-export" aria-hidden="true"></div>
+
+  <!-- Librerías -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+  <script src="app.js" defer></script>
+</body>
+</html>
