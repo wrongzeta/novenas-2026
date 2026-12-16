@@ -10,7 +10,7 @@
  * ⛔ NUNCA pegues aquí la clave secret / service_role.
  */
 const SUPABASE_URL = 'https://hysiuicfkdczexhdeziz.supabase.co';
-const SUPABASE_ANON_KEY = 'TU_SUPABASE_ANON_KEY_AQUI'; // 👉 conserva tu sb_publishable_… actual
+const SUPABASE_ANON_KEY = 'sb_publishable_jzTN4_yx_-pMtmDODV-fKQ_kd1R050t'; // 👉 conserva tu sb_publishable_… actual
 
 /* Solo para la UI (cuenta regresiva). El candado real lo aplica el servidor. */
 const GALA_MS = Date.parse('2026-12-24T21:00:00-05:00');
