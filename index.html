@@ -136,8 +136,8 @@
 
       <div class="grid grid-cols-[1fr_7rem] gap-3 mt-4">
         <label class="campo">
-          <span>Tu nombre</span>
-          <input id="voto-nombre" class="input" list="lista-familia" maxlength="40" required placeholder="Ej. Abuelita" />
+          <span>¿Quién eres?</span>
+          <select id="voto-participante" class="input" required></select>
         </label>
         <label class="campo">
           <span>PIN</span>
@@ -145,7 +145,6 @@
                  maxlength="4" autocomplete="one-time-code" placeholder="••••" required />
         </label>
       </div>
-      <datalist id="lista-familia"></datalist>
 
       <fieldset class="categoria mt-5">
         <legend>🍽️ Comida & Bebida Temática <em>50%</em></legend>
@@ -201,6 +200,18 @@
       <div id="admin-panel" class="hidden mt-4">
         <div class="aviso aviso-info">🙈 Monitor ciego: aquí ves <b>quién</b> votó, nunca <b>cuánto</b> calificó.</div>
         <datalist id="lista-paises"></datalist>
+
+        <section class="admin-card mt-4" aria-labelledby="t-participantes">
+          <h4 id="t-participantes" class="font-display text-lg font-bold">👨‍👩‍👧‍👦 Participantes</h4>
+          <p class="text-xs text-pino/60 mt-1">Solo quienes estén en esta lista pueden votar. Agrega aquí a los invitados de última hora.</p>
+          <form id="form-participante" class="flex gap-2 mt-3" autocomplete="off">
+            <label for="nuevo-participante" class="sr-only">Nombre del nuevo participante</label>
+            <input id="nuevo-participante" class="input" maxlength="40" placeholder="Ej. Tío Carlos" required />
+            <button class="btn-sec" type="submit">Agregar</button>
+          </form>
+          <ul id="lista-participantes" class="mt-3 flex flex-wrap gap-1.5"></ul>
+        </section>
+
         <div id="admin-dias" class="mt-4 space-y-4"></div>
         <button id="btn-salir" type="button" class="btn-sec w-full mt-5">Cerrar sesión</button>
       </div>
@@ -211,7 +222,7 @@
   <output id="toast" class="toast" aria-live="polite"></output>
   <div id="tarjeta-export" aria-hidden="true"></div>
 
-  <!-- Librerías -->
+  <!-- Librerías (CDN con versión fijada · pendiente: servir desde vendor/ con SRI) -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>

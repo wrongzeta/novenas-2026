@@ -1,24 +1,23 @@
 /* ════════════════════════════════════════════════════════════════════════
- *  NOVENAS MUNDIALISTAS 2026 · app.js  (v1.1 · ajustes SonarLint)
+ *  NOVENAS MUNDIALISTAS 2026 · app.js  (v1.2 · votantes por identidad)
  *  Vanilla JS · Supabase JS v2 (solo RPC) · html2canvas · jsPDF · confetti
  * ════════════════════════════════════════════════════════════════════════ */
 'use strict';
 
 /* ───────────────────────── 1. CONFIGURACIÓN ─────────────────────────
- * 👉 PEGA AQUÍ tus datos de Supabase (Project Settings → API / API Keys).
- *    La clave "anon" / "publishable" es PÚBLICA por diseño: la seguridad real
- *    vive en RLS + funciones RPC del schema.sql.
- *    ⛔ NUNCA pegues aquí la clave service_role / secret.
+ * La clave "publishable" es PÚBLICA por diseño: la seguridad real vive en
+ * RLS + funciones RPC del schema.sql.
+ * ⛔ NUNCA pegues aquí la clave secret / service_role.
  */
-const SUPABASE_URL = 'https://hysiuicfkdczexhdeziz.supabase.co';            // ej. https://abcdefgh.supabase.co
-const SUPABASE_ANON_KEY = 'sb_publishable_jzTN4_yx_-pMtmDODV-fKQ_kd1R050t';
+const SUPABASE_URL = 'https://hysiuicfkdczexhdeziz.supabase.co';
+const SUPABASE_ANON_KEY = 'TU_SUPABASE_ANON_KEY_AQUI'; // 👉 conserva tu sb_publishable_… actual
 
 /* Solo para la UI (cuenta regresiva). El candado real lo aplica el servidor. */
 const GALA_MS = Date.parse('2026-12-24T21:00:00-05:00');
 const POLL_PUBLICO_MS = 30000;
 const POLL_ADMIN_MS = 10000;
-const LS_VOTOS = 'nm26:votos';   // { [novenaId]: [nombres que votaron desde este dispositivo] }
-const SS_ADMIN = 'nm26:admin';   // contraseña admin solo durante la sesión de la pestaña
+const LS_VOTOS = 'nm26:votos:v2'; // { [novenaId]: [participanteIds que votaron desde este dispositivo] }
+const SS_ADMIN = 'nm26:admin';    // contraseña admin solo durante la sesión de la pestaña
 
 /* Catálogo para autocompletar país + bandera en el panel admin. */
 const ENG = '\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}';
@@ -49,11 +48,14 @@ const ERRORES = {
   PIN_INCORRECTO: 'PIN incorrecto. Pídeselo al anfitrión.',
   PIN_FORMATO: 'El PIN debe tener exactamente 4 dígitos.',
   PIN_REQUERIDO: 'Define un PIN de 4 dígitos antes de abrir la votación.',
-  NOMBRE_INVALIDO: 'Escribe tu nombre (entre 2 y 40 caracteres).',
+  PARTICIPANTE_INVALIDO: 'Selecciona tu nombre de la lista.',
+  PARTICIPANTE_EXISTE: 'Esa persona ya está en la lista.',
+  PARTICIPANTE_INEXISTENTE: 'Esa persona ya no está en la lista.',
+  NOMBRE_INVALIDO: 'El nombre debe tener entre 2 y 40 caracteres.',
   ES_ANFITRION: 'Los anfitriones no pueden calificar su propia novena. 😉',
   PUNTAJE_INVALIDO: 'Califica ambas categorías entre 1.0 y 5.0 estrellas.',
   COMENTARIO_LARGO: 'El comentario admite máximo 280 caracteres.',
-  YA_VOTO: 'Ya existe un voto con ese nombre para esta noche.',
+  YA_VOTO: 'Esta persona ya votó por esta novena.',
   RESULTADOS_SELLADOS: 'Los resultados siguen sellados hasta el 24 a las 9:00 PM.',
   CLAVE_INVALIDA: 'Contraseña incorrecta.',
   BLOQUEADO: 'Demasiados intentos fallidos. Espera 15 minutos.',
@@ -73,10 +75,10 @@ let adminGuardado = null;
 try { adminGuardado = sessionStorage.getItem(SS_ADMIN); } catch { /* modo privado */ }
 
 const state = {
-  novenas: [], hoy: null, offset: 0,
+  novenas: [], participantes: [], hoy: null, offset: 0,
   gala: false, cargandoGala: false, galaDisparada: false, timerGala: null,
   resultados: null, votoId: null,
-  admin: adminGuardado, adminNovenas: [], timerAdmin: null,
+  admin: adminGuardado, timerAdmin: null,
 };
 const ratings = {};
 
@@ -91,19 +93,6 @@ const logError = (err) => console.error('[Novenas]', err);
 
 const ahora = () => Date.now() + state.offset;
 const normalizar = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/\s+/g, ' ');
-
-/** "Leidy y César" → ["Leidy", "César"]. Regex lineal: primero colapsa espacios, luego separa. */
-const partesAnfitrion = (a) => String(a || '')
-  .replace(/\s+/g, ' ')
-  .split(/ y |,|&/i)
-  .map((s) => s.trim())
-  .filter(Boolean);
-
-/** Espejo de la regla del servidor: ¿el nombre contiene a algún anfitrión de la noche? */
-function esAnfitrion(nombre, anfitrion) {
-  const n = ` ${normalizar(nombre)} `;
-  return partesAnfitrion(anfitrion).some((p) => n.includes(` ${normalizar(p)} `));
-}
 
 /** "IT" → 🇮🇹 ; si ya es un emoji lo devuelve tal cual. */
 function banderaDe(codigo) {
@@ -129,6 +118,11 @@ const sinEmoji = (s) => String(s ?? '').replace(EMOJI_RE, '').replace(/\s+/g, ' 
 
 const temaPublico = (n) => (n.revelado && n.pais ? `${esc(n.bandera || '🌍')} ${esc(n.pais)}` : null);
 const reducirMovimiento = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* Identidad de votantes */
+const nombreParticipante = (id) => state.participantes.find((p) => p.id === id)?.nombre;
+const nombresDe = (ids) => ids.map((id) => nombreParticipante(id)).filter(Boolean);
+const esAnfitrionDe = (n, participanteId) => (n.anfitriones_ids || []).includes(participanteId);
 
 let toastTimer;
 function toast(msg, tipo = 'ok') {
@@ -159,24 +153,19 @@ async function rpc(fn, params = {}) {
 }
 const msgError = (code) => ERRORES[code] || 'Ocurrió un error inesperado.';
 
-/* localStorage: nombres que ya votaron desde este dispositivo (complementa la restricción única en BD). */
+/* localStorage: IDs de quienes ya votaron desde este dispositivo (complementa el índice único en BD). */
 function votosLocales() {
   try { return JSON.parse(localStorage.getItem(LS_VOTOS)) || {}; } catch { return {}; }
 }
-const votantesLocales = (id) => votosLocales()[id] || [];
-const yaVotoLocal = (id, nombre) => votantesLocales(id).some((n) => normalizar(n) === normalizar(nombre));
-function guardarVotoLocal(id, nombre) {
+const votantesLocales = (novenaId) => (votosLocales()[novenaId] || []).filter((x) => Number.isInteger(x));
+const yaVotoLocal = (novenaId, participanteId) => votantesLocales(novenaId).includes(participanteId);
+function guardarVotoLocal(novenaId, participanteId) {
   const v = votosLocales();
-  if (!yaVotoLocal(id, nombre)) v[id] = [...(v[id] || []), nombre];
+  const lista = v[novenaId] || [];
+  if (!lista.includes(participanteId)) v[novenaId] = [...lista, participanteId];
   try { localStorage.setItem(LS_VOTOS, JSON.stringify(v)); } catch { /* sin espacio / modo privado */ }
 }
 
-/** Lista de integrantes deducida de los anfitriones (para autocompletar y pendientes). */
-function familia(novenas) {
-  const m = new Map();
-  novenas.filter((n) => !n.es_gala).forEach((n) => partesAnfitrion(n.anfitrion).forEach((p) => m.set(normalizar(p), p)));
-  return [...m.values()];
-}
 const mejor = (lista, k) => [...lista].sort((a, b) => b[k] - a[k] || b.votos - a.votos)[0] || null;
 
 /* ───────────────────────── 5. VISTA PÚBLICA ───────────────────────── */
@@ -187,6 +176,8 @@ async function cargarPublico() {
     state.offset = parseTs(d.ahora) - Date.now();
     state.hoy = d.hoy;
     state.novenas = d.novenas;
+    state.participantes = d.participantes || [];
+    renderParticipantes();
     if (d.gala_abierta) {
       await activarGala();
       return;
@@ -207,7 +198,7 @@ function novenaDestacada() {
   return abiertas.at(-1) || state.novenas.find((n) => n.fecha === state.hoy) || null;
 }
 
-/* --- Tarjeta destacada: piezas pequeñas para mantener baja la complejidad --- */
+/* --- Tarjeta destacada --- */
 function htmlSinNovena() {
   const antes = state.novenas[0] && state.hoy < state.novenas[0].fecha;
   const eyebrow = antes ? 'Muy pronto' : 'Gracias por participar';
@@ -223,10 +214,10 @@ function textoEstadoUrna(n) {
   return '🔒 La urna se abre cuando termine la novena y el anfitrión revele el PIN.';
 }
 
-function htmlVotantesLocales(id) {
-  const locales = votantesLocales(id);
-  if (!locales.length) return '';
-  return `<p class="mt-1 text-center text-xs font-semibold text-pino/70">✓ Desde este dispositivo votó: ${esc(locales.join(', '))}</p>`;
+function htmlVotantesLocales(novenaId) {
+  const nombres = nombresDe(votantesLocales(novenaId));
+  if (!nombres.length) return '';
+  return `<p class="mt-1 text-center text-xs font-semibold text-pino/70">✓ Desde este dispositivo votó: ${esc(nombres.join(', '))}</p>`;
 }
 
 function htmlAccionHoy(n, esHoy) {
@@ -252,7 +243,7 @@ function renderHoy() {
   const tema = n.es_gala ? '🏆 Gran Gala de Premiación' : temaPublico(n) || 'País Sorpresa por descubrir 🌍';
   const chipClase = n.votacion_abierta ? 'chip-verde' : 'chip-rojo';
   const chipTexto = esHoy ? 'Hoy' : 'Urna abierta';
-  const rol = partesAnfitrion(n.anfitrion).length > 1 || n.es_gala ? 'Anfitriones' : 'Anfitrión';
+  const rol = n.es_gala || (n.anfitriones_ids || []).length > 1 ? 'Anfitriones' : 'Anfitrión';
   const temaClase = n.revelado || n.es_gala ? 'tema-revelado' : '';
 
   el.innerHTML = `<article class="card card-hoy" style="animation:fadeUp .5s ease both">
@@ -391,6 +382,15 @@ function crearRating(root) {
 
 const novenaActual = () => state.novenas.find((n) => n.id === state.votoId);
 
+/** Opción del selector: anfitriones de la noche y quienes ya votaron aquí quedan deshabilitados. */
+function opcionVotante(n, p) {
+  let sufijo = '';
+  if (esAnfitrionDe(n, p.id)) sufijo = ' · anfitrión 🏠';
+  else if (yaVotoLocal(n.id, p.id)) sufijo = ' · ya votó ✓';
+  const disabled = sufijo ? 'disabled' : '';
+  return `<option value="${p.id}" ${disabled}>${esc(p.nombre)}${sufijo}</option>`;
+}
+
 function abrirVoto(id) {
   const n = state.novenas.find((x) => x.id === id);
   if (!n || n.es_gala || !n.votacion_abierta) {
@@ -411,38 +411,21 @@ function abrirVoto(id) {
     <h3 id="voto-titulo" class="font-display text-2xl font-bold leading-tight mt-1">Novena de ${esc(n.anfitrion)}</h3>
     <p class="text-sm font-semibold mt-1">${temaPublico(n) || 'País Sorpresa 🌍'}</p>`;
 
-  $('#lista-familia').innerHTML = familia(state.novenas)
-    .filter((p) => !esAnfitrion(p, n.anfitrion))
-    .map((p) => `<option value="${esc(p)}"></option>`).join('');
+  const opciones = state.participantes.map((p) => opcionVotante(n, p)).join('');
+  $('#voto-participante').innerHTML = `<option value="" selected disabled>Selecciona tu nombre…</option>${opciones}`;
 
-  revisarNombre();
+  revisarDispositivo(n);
   $('#modal-voto').showModal();
-  setTimeout(() => $('#voto-nombre').focus(), 60);
+  setTimeout(() => $('#voto-participante').focus(), 60);
 }
 
-/** Validación en vivo del nombre: anfitrión de la noche / ya votó en este dispositivo. */
-function revisarNombre() {
-  const n = novenaActual();
-  if (!n) return;
-  const nombre = $('#voto-nombre').value.trim();
+/** Aviso informativo si desde este dispositivo ya votó otra persona. */
+function revisarDispositivo(n) {
+  const nombres = nombresDe(votantesLocales(n.id));
   const aviso = $('#voto-aviso');
-  const valido = nombre.length >= 2;
-  let msg = '';
-  let tipo = 'info';
-
-  if (valido && esAnfitrion(nombre, n.anfitrion)) {
-    msg = `🙅 ${nombre}: los anfitriones no pueden calificar su propia novena.`;
-    tipo = 'error';
-  } else if (valido && yaVotoLocal(n.id, nombre)) {
-    msg = `✓ ${nombre} ya votó esta noche desde este dispositivo.`;
-    tipo = 'error';
-  } else if (votantesLocales(n.id).length) {
-    msg = `Desde este dispositivo ya votó: ${votantesLocales(n.id).join(', ')}. Continúa solo si eres otra persona.`;
-  }
-
+  const msg = nombres.length ? `Desde este dispositivo ya votó: ${nombres.join(', ')}. Continúa solo si eres otra persona.` : '';
   aviso.textContent = msg;
-  aviso.className = `aviso mt-3 aviso-${tipo} ${msg ? '' : 'hidden'}`;
-  $('#btn-enviar-voto').disabled = tipo === 'error';
+  aviso.className = `aviso mt-3 aviso-info ${msg ? '' : 'hidden'}`;
 }
 
 /** Muestra el error y lo sacude con Web Animations API (sin forzar reflow). */
@@ -463,16 +446,16 @@ async function enviarVoto(e) {
   const n = novenaActual();
   if (!n) return;
 
-  const nombre = $('#voto-nombre').value.trim().replace(/\s+/g, ' ');
+  const participanteId = Number($('#voto-participante').value);
   const pin = $('#voto-pin').value.trim();
   const comida = ratings.comida.get();
   const ambientacion = ratings.ambientacion.get();
   const comentario = $('#voto-comentario').value.trim();
 
   // Validación en el cliente solo por UX: el servidor valida cada campo de nuevo.
-  if (nombre.length < 2 || nombre.length > 40) return mostrarErrorVoto(ERRORES.NOMBRE_INVALIDO);
-  if (esAnfitrion(nombre, n.anfitrion)) return mostrarErrorVoto(ERRORES.ES_ANFITRION);
-  if (yaVotoLocal(n.id, nombre)) return mostrarErrorVoto(ERRORES.YA_VOTO);
+  if (!Number.isInteger(participanteId) || participanteId <= 0) return mostrarErrorVoto(ERRORES.PARTICIPANTE_INVALIDO);
+  if (esAnfitrionDe(n, participanteId)) return mostrarErrorVoto(ERRORES.ES_ANFITRION);
+  if (yaVotoLocal(n.id, participanteId)) return mostrarErrorVoto(ERRORES.YA_VOTO);
   if (!/^\d{4}$/.test(pin)) return mostrarErrorVoto(ERRORES.PIN_FORMATO);
   if (!comida || !ambientacion) return mostrarErrorVoto(ERRORES.PUNTAJE_INVALIDO);
 
@@ -481,18 +464,18 @@ async function enviarVoto(e) {
   btn.textContent = 'Sellando voto…';
   try {
     const r = await rpc('emitir_voto', {
-      p_novena_id: n.id, p_pin: pin, p_nombre: nombre,
+      p_novena_id: n.id, p_pin: pin, p_participante_id: participanteId,
       p_comida: comida, p_ambientacion: ambientacion,
       p_comentario: comentario || null,
     });
     if (!r.ok) {
-      if (r.error === 'YA_VOTO') guardarVotoLocal(n.id, nombre);
+      if (r.error === 'YA_VOTO') guardarVotoLocal(n.id, participanteId);
       return mostrarErrorVoto(msgError(r.error));
     }
-    guardarVotoLocal(n.id, nombre);
+    guardarVotoLocal(n.id, participanteId);
     $('#modal-voto').close();
     lanzarConfeti();
-    toast('¡Voto sellado! 🗳️ Se revelará en la Gala del 24.');
+    toast(`¡Voto de ${nombreParticipante(participanteId) || 'la familia'} sellado! 🗳️`);
     cargarPublico().catch(logError);
   } catch (err) {
     mostrarErrorVoto(err.message);
@@ -548,11 +531,11 @@ async function cargarAdmin(completo) {
       mostrarLogin(msgError(r.error));
       return;
     }
-    state.adminNovenas = r.novenas;
     if (completo) {
       $('#form-login').classList.add('hidden');
       $('#admin-panel').classList.remove('hidden');
       renderAdmin(r.novenas, r.gala_abierta);
+      renderParticipantes();
       iniciarPollAdmin();
     } else {
       actualizarMonitor(r.novenas);
@@ -578,15 +561,17 @@ function htmlVotantes(votantes) {
 }
 
 function htmlPendientes(pendientes) {
-  if (!pendientes.length) return '';
+  if (!pendientes.length) return '<p class="mt-3 text-xs font-semibold text-pino/70">✓ Votaron todos los participantes.</p>';
   const chips = pendientes.map((p) => `<li class="chip chip-pend">${esc(p)}</li>`).join('');
-  return `<p class="mt-3 text-[11px] font-semibold uppercase tracking-wider text-pino/55">Pendientes (familia)</p>
+  return `<p class="mt-3 text-[11px] font-semibold uppercase tracking-wider text-pino/55">Pendientes (${pendientes.length})</p>
     <ul class="mt-1 flex flex-wrap gap-1.5">${chips}</ul>`;
 }
 
 function monitorHTML(n) {
-  const pendientes = familia(state.adminNovenas)
-    .filter((p) => !esAnfitrion(p, n.anfitrion) && !n.votantes.some((v) => esAnfitrion(v.nombre, p)));
+  const votaron = new Set(n.votantes.map((v) => v.participante_id));
+  const pendientes = state.participantes
+    .filter((p) => !esAnfitrionDe(n, p.id) && !votaron.has(p.id))
+    .map((p) => p.nombre);
   return `<div class="flex items-center justify-between gap-2">
       <p class="font-bold">🗳️ ${plural(n.total_votos, 'voto', 'votos')}</p>
       <p class="text-[11px] text-pino/55">Monitor ciego · sin puntajes</p>
@@ -727,6 +712,57 @@ const pinAleatorio = () => {
   return String(a[0] % 10000).padStart(4, '0');
 };
 
+/* --- Participantes --- */
+function htmlParticipantes(lista) {
+  if (!lista.length) return '<li class="text-xs text-pino/50">Sin participantes registrados.</li>';
+  return lista.map((p) => `<li class="chip chip-voto">${esc(p.nombre)}
+      <button type="button" data-quitar="${p.id}" data-nombre="${esc(p.nombre)}" aria-label="Quitar a ${esc(p.nombre)}">×</button></li>`).join('');
+}
+
+function renderParticipantes() {
+  const ul = $('#lista-participantes');
+  if (ul) ul.innerHTML = htmlParticipantes(state.participantes);
+}
+
+async function agregarParticipante(e) {
+  e.preventDefault();
+  const input = $('#nuevo-participante');
+  const nombre = input.value.trim().replace(/\s+/g, ' ');
+  if (nombre.length < 2 || nombre.length > 40) {
+    toast(ERRORES.NOMBRE_INVALIDO, 'error');
+    return;
+  }
+  try {
+    const r = await rpc('admin_agregar_participante', { p_clave: state.admin, p_nombre: nombre });
+    if (!r.ok) {
+      toast(msgError(r.error), 'error');
+      return;
+    }
+    input.value = '';
+    toast(`${nombre} agregado ✓`);
+    await cargarPublico();
+    await cargarAdmin(false);
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function quitarParticipante(id, nombre) {
+  if (!confirm(`¿Quitar a "${nombre}" de la lista? Sus votos ya emitidos se conservan.`)) return;
+  try {
+    const r = await rpc('admin_quitar_participante', { p_clave: state.admin, p_participante_id: id });
+    if (!r.ok) {
+      toast(msgError(r.error), 'error');
+      return;
+    }
+    toast(`${nombre} quitado.`);
+    await cargarPublico();
+    await cargarAdmin(false);
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
 /* ───────────────────────── 8. MODO GALA ───────────────────────── */
 async function activarGala() {
   if (state.gala || state.cargandoGala || !sb) return;
@@ -815,7 +851,6 @@ function renderGala(r) {
   const todas = r.novenas;
   const con = todas.filter((n) => n.votos > 0);
   const podio = con.slice(0, 3);
-  
 
   // Orden visual clásico: plata · oro · bronce
   $('#podio').innerHTML = [1, 0, 2].filter((i) => podio[i]).map((i) => columnaPodio(podio[i], i)).join('')
@@ -835,7 +870,10 @@ function renderGala(r) {
     <tbody>${filas}</tbody>
   </table>`;
 
-  const bloques = [...todas].sort((a, b) => a.id - b.id).filter((n) => n.comentarios.length).map(bloqueComentarios);
+  const bloques = [...todas]
+    .sort((a, b) => a.id - b.id)
+    .filter((n) => n.comentarios.length)
+    .map((n) => bloqueComentarios(n));
   $('#comentarios').innerHTML = bloques.join('') || '<p class="text-center text-pino/60">Nadie dejó comentarios esta vez.</p>';
 }
 
@@ -859,8 +897,8 @@ function filaExportResto(n, i) {
 
 function plantillaExport(r) {
   const con = r.novenas.filter((n) => n.votos > 0);
-  const top3 = con.slice(0, 3).map(filaExportTop).join('') || '<p>Sin votos registrados</p>';
-  const resto = con.slice(3).map(filaExportResto).join('');
+  const top3 = con.slice(0, 3).map((n, i) => filaExportTop(n, i)).join('') || '<p>Sin votos registrados</p>';
+  const resto = con.slice(3).map((n, i) => filaExportResto(n, i)).join('');
   const bloqueResto = resto ? `<div class="exp-bloque">${resto}</div>` : '';
   const comida = nombrePaisExport(mejor(con, 'prom_comida'));
   const ambiente = nombrePaisExport(mejor(con, 'prom_ambientacion'));
@@ -1064,6 +1102,11 @@ function onAdminClick(e) {
   }
 }
 
+function onParticipantesClick(e) {
+  const b = e.target.closest('[data-quitar]');
+  if (b) quitarParticipante(Number(b.dataset.quitar), b.dataset.nombre).catch(logError);
+}
+
 function eventos() {
   // Delegación: cualquier botón "votar"
   document.addEventListener('click', (e) => {
@@ -1077,7 +1120,7 @@ function eventos() {
 
   // Boleta
   $('#form-voto').addEventListener('submit', (e) => { enviarVoto(e).catch(logError); });
-  $('#voto-nombre').addEventListener('input', revisarNombre);
+  $('#voto-participante').addEventListener('change', () => $('#voto-error').classList.add('hidden'));
   $('#voto-pin').addEventListener('input', (e) => { e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4); });
   $('#voto-comentario').addEventListener('input', (e) => { $('#voto-contador').textContent = `${e.target.value.length}/280`; });
 
@@ -1086,6 +1129,8 @@ function eventos() {
   $('#form-login').addEventListener('submit', (e) => { loginAdmin(e).catch(logError); });
   $('#btn-salir').addEventListener('click', salirAdmin);
   $('#modal-admin').addEventListener('close', detenerPollAdmin);
+  $('#form-participante').addEventListener('submit', (e) => { agregarParticipante(e).catch(logError); });
+  $('#lista-participantes').addEventListener('click', onParticipantesClick);
   const dias = $('#admin-dias');
   dias.addEventListener('input', onAdminInput);
   dias.addEventListener('change', onAdminChange);
