@@ -1,5 +1,5 @@
 /* ════════════════════════════════════════════════════════════════════════
- *  NOVENAS Internacionales 2026 · app.js  (v1.2 · votantes por identidad)
+ *  NOVENAS INTERNACIONALES 2026 · app.js  (v1.4 · 5 criterios ponderados)
  *  Vanilla JS · Supabase JS v2 (solo RPC) · html2canvas · jsPDF · confetti
  * ════════════════════════════════════════════════════════════════════════ */
 'use strict';
@@ -10,7 +10,7 @@
  * ⛔ NUNCA pegues aquí la clave secret / service_role.
  */
 const SUPABASE_URL = 'https://hysiuicfkdczexhdeziz.supabase.co';
-const SUPABASE_ANON_KEY = 'sb_publishable_jzTN4_yx_-pMtmDODV-fKQ_kd1R050t'; // 👉 conserva tu sb_publishable_… actual
+const SUPABASE_ANON_KEY = 'sb_publishable_jzTN4_yx_-pMtmDODV-fKQ_kd1R050t'; // 👉 en producción, tu sb_publishable_…
 
 /* Solo para la UI (cuenta regresiva). El candado real lo aplica el servidor. */
 const GALA_MS = Date.parse('2026-12-24T21:00:00-05:00');
@@ -19,9 +19,20 @@ const POLL_ADMIN_MS = 10000;
 const LS_VOTOS = 'nm26:votos:v2'; // { [novenaId]: [participanteIds que votaron desde este dispositivo] }
 const SS_ADMIN = 'nm26:admin';    // contraseña admin solo durante la sesión de la pestaña
 
-/* Catálogo para autocompletar país + bandera en el panel admin. */
-const ENG = '\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}';
-const SCO = '\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}';
+/* Modo demo (demo.js): en Live Server todo se simula en localStorage y NO toca Supabase. */
+const DEMO = window.NM26_DEMO || null;
+
+/* Criterios de la boleta. Los pesos suman 100 y deben coincidir con obtener_resultados() en SQL. */
+const CRITERIOS = [
+  { k: 'comida', label: 'Comida principal', icono: '🍽️', peso: 30 },
+  { k: 'postre', label: 'Postre', icono: '🍰', peso: 20 },
+  { k: 'bebida', label: 'Bebida', icono: '🥤', peso: 10 },
+  { k: 'ambientacion', label: 'Ambientación', icono: '🎄', peso: 20 },
+  { k: 'creatividad', label: 'Creatividad y temática', icono: '🎨', peso: 20 },
+];
+
+/* Catálogo de temáticas: autocompleta el emoji al escribir en el panel admin.
+ * Código de 2 letras → bandera; cualquier otro valor se usa como emoji tal cual. */
 const PAISES = [
   ['Africana', '🌍'], ['Alemana', 'DE'], ['Americana', 'US'], ['Árabe', '🧆'], ['Argentina', 'AR'],
   ['Asiática', '🥢'], ['Brasileña', 'BR'], ['Caribeña', '🌴'], ['China', 'CN'], ['Colombiana', 'CO'],
@@ -46,23 +57,24 @@ const ERRORES = {
   PARTICIPANTE_INEXISTENTE: 'Esa persona ya no está en la lista.',
   NOMBRE_INVALIDO: 'El nombre debe tener entre 2 y 40 caracteres.',
   ES_ANFITRION: 'Los anfitriones no pueden calificar su propia novena. 😉',
-  PUNTAJE_INVALIDO: 'Califica ambas categorías entre 1.0 y 5.0 estrellas.',
+  PUNTAJE_INVALIDO: 'Califica los 5 criterios entre 1.0 y 5.0 estrellas.',
   COMENTARIO_LARGO: 'El comentario admite máximo 280 caracteres.',
   YA_VOTO: 'Esta persona ya votó por esta novena.',
   RESULTADOS_SELLADOS: 'Los resultados siguen sellados hasta el 24 a las 9:00 PM.',
   CLAVE_INVALIDA: 'Contraseña incorrecta.',
   BLOQUEADO: 'Demasiados intentos fallidos. Espera 15 minutos.',
   PAIS_REQUERIDO: 'Escribe la temática antes de revelarla.',
-  PAIS_LARGO: 'El nombre del país es demasiado largo.',
-  BANDERA_LARGA: 'La bandera debe ser un solo emoji.',
+  PAIS_LARGO: 'El nombre de la temática es demasiado largo.',
+  BANDERA_LARGA: 'El ícono debe ser un solo emoji.',
   VOTO_INEXISTENTE: 'Ese voto ya no existe.',
 };
 
 /* ───────────────────────── 2. ESTADO ───────────────────────── */
-const configurado = () => !SUPABASE_URL.includes('TU_SUPABASE') && !SUPABASE_ANON_KEY.includes('TU_SUPABASE');
-const sb = configurado() && window.supabase
+const configurado = () => Boolean(DEMO) || (!SUPABASE_URL.includes('TU_SUPABASE') && !SUPABASE_ANON_KEY.includes('TU_SUPABASE'));
+const sb = !DEMO && configurado() && window.supabase
   ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false } })
   : null;
+const conectado = () => Boolean(DEMO || sb);
 
 let adminGuardado = null;
 try { adminGuardado = sessionStorage.getItem(SS_ADMIN); } catch { /* modo privado */ }
@@ -111,11 +123,17 @@ const sinEmoji = (s) => String(s ?? '').replace(EMOJI_RE, '').replace(/\s+/g, ' 
 
 const temaPublico = (n) => (n.revelado && n.pais ? `${esc(n.bandera || '🌍')} ${esc(n.pais)}` : null);
 const reducirMovimiento = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const compite = (n) => n.compite !== false && !n.es_gala;
 
 /* Identidad de votantes */
 const nombreParticipante = (id) => state.participantes.find((p) => p.id === id)?.nombre;
 const nombresDe = (ids) => ids.map((id) => nombreParticipante(id)).filter(Boolean);
 const esAnfitrionDe = (n, participanteId) => (n.anfitriones_ids || []).includes(participanteId);
+
+/* Notas de la boleta */
+const leerNotas = () => Object.fromEntries(CRITERIOS.map((c) => [c.k, ratings[c.k]?.get() || 0]));
+const notasCompletas = (notas) => CRITERIOS.every((c) => notas[c.k] > 0);
+const notaPonderada = (notas) => CRITERIOS.reduce((s, c) => s + notas[c.k] * c.peso, 0) / 100;
 
 let toastTimer;
 function toast(msg, tipo = 'ok') {
@@ -136,6 +154,7 @@ function lanzarConfeti() {
 
 /* ───────────────────────── 4. API (solo RPC) ───────────────────────── */
 async function rpc(fn, params = {}) {
+  if (DEMO) return DEMO.rpc(fn, params);
   if (!sb) throw new Error('La app aún no está conectada a Supabase.');
   const { data, error } = await sb.rpc(fn, params);
   if (error) {
@@ -163,7 +182,7 @@ const mejor = (lista, k) => [...lista].sort((a, b) => b[k] - a[k] || b.votos - a
 
 /* ───────────────────────── 5. VISTA PÚBLICA ───────────────────────── */
 async function cargarPublico() {
-  if (state.gala || !sb) return;
+  if (state.gala || !conectado()) return;
   try {
     const d = await rpc('obtener_novenas');
     state.offset = parseTs(d.ahora) - Date.now();
@@ -213,6 +232,11 @@ function htmlVotantesLocales(novenaId) {
   return `<p class="mt-1 text-center text-xs font-semibold text-pino/70">✓ Desde este dispositivo votó: ${esc(nombres.join(', '))}</p>`;
 }
 
+function htmlNotaEspecial(n) {
+  if (compite(n) || n.es_gala) return '';
+  return '<p class="mt-2 text-center text-xs font-semibold text-carmesi">💛 Noche de reconocimiento especial · fuera de concurso</p>';
+}
+
 function htmlAccionHoy(n, esHoy) {
   if (n.es_gala) {
     return '<p class="mt-6 text-center text-sm font-semibold text-carmesi">Esta noche no se vota: ¡se premia! Los resultados se abren a las 9:00 PM.</p>';
@@ -221,6 +245,7 @@ function htmlAccionHoy(n, esHoy) {
   const disabled = n.votacion_abierta ? '' : 'disabled';
   return `<button type="button" class="btn-primario w-full mt-6 text-base" data-votar="${n.id}" ${disabled}>⭐ ${label}</button>
     <p class="mt-3 text-center text-xs text-pino/60">${textoEstadoUrna(n)}</p>
+    ${htmlNotaEspecial(n)}
     ${htmlVotantesLocales(n.id)}`;
 }
 
@@ -278,6 +303,7 @@ function tarjetaPasaporte(n, i) {
   const abierta = n.votacion_abierta && !n.es_gala;
   const claseAbierta = abierta ? 'urna-abierta' : '';
   const votos = !n.es_gala && estado !== 'futuro' ? `<p class="votos-mini">🗳️ ${plural(n.total_votos, 'voto', 'votos')}</p>` : '';
+  const especial = !compite(n) && !n.es_gala ? '<p class="votos-mini">💛 Reconocimiento especial</p>' : '';
   const boton = abierta ? `<button type="button" class="btn-mini" data-votar="${n.id}">Votar ahora</button>` : '';
 
   return `<article class="pasaporte-card estado-${estado} ${claseAbierta}" style="animation-delay:${i * 45}ms">
@@ -286,7 +312,7 @@ function tarjetaPasaporte(n, i) {
     </div>
     <h3 class="anfitrion">${esc(n.anfitrion)}</h3>
     <p class="tema-mini">${tema}</p>
-    ${votos}${sello}${boton}
+    ${especial}${votos}${sello}${boton}
   </article>`;
 }
 
@@ -318,7 +344,7 @@ function tick() {
 /* ───────────────────────── 6. BOLETA DE VOTACIÓN ───────────────────────── */
 
 /** Componente de estrellas 1.0–5.0 en pasos de 0.5 (táctil, mouse y teclado). */
-function crearRating(root) {
+function crearRating(root, onChange = () => {}) {
   let valor = 0;
   const out = document.getElementById(root.dataset.output);
   root.tabIndex = 0;
@@ -345,6 +371,7 @@ function crearRating(root) {
     root.setAttribute('aria-valuetext', `${valor.toFixed(1)} de 5 estrellas`);
     root.classList.add('pop');
     setTimeout(() => root.classList.remove('pop'), 220);
+    onChange(valor);
   };
   const desdeEvento = (e) => {
     const s = e.target.closest('.star');
@@ -373,6 +400,27 @@ function crearRating(root) {
   };
 }
 
+/** Muestra en vivo la nota ponderada del propio voto (solo en la pantalla de quien vota). */
+function actualizarPonderado() {
+  const notas = leerNotas();
+  $('#voto-ponderado').textContent = notasCompletas(notas) ? notaPonderada(notas).toFixed(2) : '—';
+}
+
+function htmlCriterio(c) {
+  return `<fieldset class="categoria mt-3">
+    <legend>${c.icono} ${esc(c.label)} <em>${c.peso}%</em></legend>
+    <div class="flex items-center justify-between gap-3">
+      <div id="rating-${c.k}" class="rating" data-label="${esc(c.label)}" data-output="out-${c.k}"></div>
+      <output id="out-${c.k}" class="rating-valor">—</output>
+    </div>
+  </fieldset>`;
+}
+
+function renderCriterios() {
+  $('#criterios').innerHTML = CRITERIOS.map((c) => htmlCriterio(c)).join('');
+  CRITERIOS.forEach((c) => { ratings[c.k] = crearRating($(`#rating-${c.k}`), actualizarPonderado); });
+}
+
 const novenaActual = () => state.novenas.find((n) => n.id === state.votoId);
 
 /** Opción del selector: anfitriones de la noche y quienes ya votaron aquí quedan deshabilitados. */
@@ -393,8 +441,8 @@ function abrirVoto(id) {
 
   state.votoId = id;
   $('#form-voto').reset();
-  ratings.comida.reset();
-  ratings.ambientacion.reset();
+  Object.values(ratings).forEach((r) => r.reset());
+  $('#voto-ponderado').textContent = '—';
   $('#voto-contador').textContent = '0/280';
   $('#voto-error').classList.add('hidden');
   $('#btn-enviar-voto').disabled = false;
@@ -402,7 +450,8 @@ function abrirVoto(id) {
   $('#voto-encabezado').innerHTML = `
     <p class="eyebrow text-carmesi">Noche ${n.id} · ${esc(fechaLarga(n.fecha))}</p>
     <h3 id="voto-titulo" class="font-display text-2xl font-bold leading-tight mt-1">Novena de ${esc(n.anfitrion)}</h3>
-    <p class="text-sm font-semibold mt-1">${temaPublico(n) || 'Temática sorpresa 🌍'}</p>`;
+    <p class="text-sm font-semibold mt-1">${temaPublico(n) || 'Temática sorpresa 🌍'}</p>
+    ${htmlNotaEspecial(n)}`;
 
   const opciones = state.participantes.map((p) => opcionVotante(n, p)).join('');
   $('#voto-participante').innerHTML = `<option value="" selected disabled>Selecciona tu nombre…</option>${opciones}`;
@@ -441,8 +490,7 @@ async function enviarVoto(e) {
 
   const participanteId = Number($('#voto-participante').value);
   const pin = $('#voto-pin').value.trim();
-  const comida = ratings.comida.get();
-  const ambientacion = ratings.ambientacion.get();
+  const notas = leerNotas();
   const comentario = $('#voto-comentario').value.trim();
 
   // Validación en el cliente solo por UX: el servidor valida cada campo de nuevo.
@@ -450,7 +498,7 @@ async function enviarVoto(e) {
   if (esAnfitrionDe(n, participanteId)) return mostrarErrorVoto(ERRORES.ES_ANFITRION);
   if (yaVotoLocal(n.id, participanteId)) return mostrarErrorVoto(ERRORES.YA_VOTO);
   if (!/^\d{4}$/.test(pin)) return mostrarErrorVoto(ERRORES.PIN_FORMATO);
-  if (!comida || !ambientacion) return mostrarErrorVoto(ERRORES.PUNTAJE_INVALIDO);
+  if (!notasCompletas(notas)) return mostrarErrorVoto(ERRORES.PUNTAJE_INVALIDO);
 
   const btn = $('#btn-enviar-voto');
   btn.classList.add('cargando');
@@ -458,7 +506,8 @@ async function enviarVoto(e) {
   try {
     const r = await rpc('emitir_voto', {
       p_novena_id: n.id, p_pin: pin, p_participante_id: participanteId,
-      p_comida: comida, p_ambientacion: ambientacion,
+      p_comida: notas.comida, p_postre: notas.postre, p_bebida: notas.bebida,
+      p_ambientacion: notas.ambientacion, p_creatividad: notas.creatividad,
       p_comentario: comentario || null,
     });
     if (!r.ok) {
@@ -599,7 +648,7 @@ function tarjetaAdmin(n, galaAbierta) {
     </header>
 
     <div class="grid grid-cols-[1fr_5rem] gap-2 mt-3">
-      <label class="campo"><span>'Sin Temática internacional</span>'
+      <label class="campo"><span>Temática internacional</span>
         <input class="input" data-f="pais" list="lista-paises" maxlength="60" value="${esc(n.pais || '')}" placeholder="Ej. Italiana, Asiática…" /></label>
       <label class="campo"><span>Emoji</span>
         <input class="input text-center text-xl" data-f="bandera" maxlength="16" value="${esc(n.bandera || '')}" placeholder="🏳️" /></label>
@@ -758,7 +807,7 @@ async function quitarParticipante(id, nombre) {
 
 /* ───────────────────────── 8. MODO GALA ───────────────────────── */
 async function activarGala() {
-  if (state.gala || state.cargandoGala || !sb) return;
+  if (state.gala || state.cargandoGala || !conectado()) return;
   state.cargandoGala = true;
   let reintentoMs = 0;
   try {
@@ -784,6 +833,16 @@ async function activarGala() {
     clearTimeout(state.timerGala);
     state.timerGala = setTimeout(() => { activarGala().catch(logError); }, reintentoMs);
   }
+}
+
+/** Separa los resultados: competidoras con votos (ya ordenadas por el servidor) y reconocimientos especiales. */
+function separarResultados(r) {
+  const compiten = r.novenas.filter((n) => compite(n));
+  return {
+    compiten,
+    conVotos: compiten.filter((n) => n.votos > 0),
+    especiales: r.novenas.filter((n) => !compite(n)),
+  };
 }
 
 const MEDALLAS = [
@@ -816,12 +875,23 @@ function tarjetaPremio(titulo, icono, n, k) {
   </article>`;
 }
 
+function tarjetaEspecial(n) {
+  return `<article class="card premio sm:col-span-2">
+    <span class="premio-icono">💛</span>
+    <div>
+      <p class="eyebrow text-carmesi">Reconocimiento especial</p>
+      <h3 class="font-display text-xl font-bold mt-1">${esc(n.anfitrion)}</h3>
+      <p class="text-sm text-pino/70">${esc(n.bandera || '🌍')} ${esc(n.pais || 'Temática especial')} · Noche ${n.id} · con todo el cariño de la familia</p>
+    </div>
+  </article>`;
+}
+
 function filaRanking(n, posicion) {
   return `<tr>
     <td class="font-bold">${posicion}</td>
     <td><b>${esc(n.bandera || '🌍')} ${esc(n.pais || 'Sin temática')}</b><small>${esc(n.anfitrion)} · ${plural(n.votos, 'voto', 'votos')}</small></td>
-    <td class="num">${fmt(n.prom_comida)}</td>
-    <td class="num">${fmt(n.prom_ambientacion)}</td>
+    <td class="num">${fmt(n.prom_gastronomia)}</td>
+    <td class="num">${fmt(n.prom_embajada)}</td>
     <td class="num final">${fmt(n.puntaje)}</td>
   </tr>`;
 }
@@ -841,29 +911,29 @@ function bloqueComentarios(n) {
 }
 
 function renderGala(r) {
-  const todas = r.novenas;
-  const con = todas.filter((n) => n.votos > 0);
-  const podio = con.slice(0, 3);
+  const { compiten, conVotos, especiales } = separarResultados(r);
+  const podio = conVotos.slice(0, 3);
 
   // Orden visual clásico: plata · oro · bronce
   $('#podio').innerHTML = [1, 0, 2].filter((i) => podio[i]).map((i) => columnaPodio(podio[i], i)).join('')
     || '<p class="text-center text-pino/60">No se registraron votos.</p>';
 
   $('#premios').innerHTML =
-    tarjetaPremio('Mejor Gastronomía Internacional', '🍽️', mejor(con, 'prom_comida'), 'prom_comida') +
-    tarjetaPremio('Mejor Embajada / Ambientación', '🎨', mejor(con, 'prom_ambientacion'), 'prom_ambientacion');
+    tarjetaPremio('Mejor Gastronomía Internacional', '🍽️', mejor(conVotos, 'prom_gastronomia'), 'prom_gastronomia') +
+    tarjetaPremio('Mejor Embajada / Ambientación', '🎨', mejor(conVotos, 'prom_embajada'), 'prom_embajada') +
+    especiales.map((n) => tarjetaEspecial(n)).join('');
 
   let pos = 0;
-  const filas = todas.map((n) => {
+  const filas = compiten.map((n) => {
     if (n.votos > 0) pos += 1;
     return filaRanking(n, n.votos > 0 ? pos : '—');
   }).join('');
   $('#ranking').innerHTML = `<table class="tabla">
-    <thead><tr><th>#</th><th>Novena</th><th class="num">🍽️</th><th class="num">🎨</th><th class="num">Final</th></tr></thead>
+    <thead><tr><th>#</th><th>Novena</th><th class="num">🍽️ Gastro.</th><th class="num">🎨 Embaj.</th><th class="num">Final</th></tr></thead>
     <tbody>${filas}</tbody>
   </table>`;
 
-  const bloques = [...todas]
+  const bloques = [...r.novenas]
     .sort((a, b) => a.id - b.id)
     .filter((n) => n.comentarios.length)
     .map((n) => bloqueComentarios(n));
@@ -889,12 +959,14 @@ function filaExportResto(n, i) {
 }
 
 function plantillaExport(r) {
-  const con = r.novenas.filter((n) => n.votos > 0);
-  const top3 = con.slice(0, 3).map((n, i) => filaExportTop(n, i)).join('') || '<p>Sin votos registrados</p>';
-  const resto = con.slice(3).map((n, i) => filaExportResto(n, i)).join('');
+  const { conVotos, especiales } = separarResultados(r);
+  const top3 = conVotos.slice(0, 3).map((n, i) => filaExportTop(n, i)).join('') || '<p>Sin votos registrados</p>';
+  const resto = conVotos.slice(3).map((n, i) => filaExportResto(n, i)).join('');
   const bloqueResto = resto ? `<div class="exp-bloque">${resto}</div>` : '';
-  const comida = nombrePaisExport(mejor(con, 'prom_comida'));
-  const ambiente = nombrePaisExport(mejor(con, 'prom_ambientacion'));
+  const comida = nombrePaisExport(mejor(conVotos, 'prom_gastronomia'));
+  const ambiente = nombrePaisExport(mejor(conVotos, 'prom_embajada'));
+  const nombresEspeciales = especiales.map((n) => esc(n.anfitrion)).join(' · ');
+  const lineaEspecial = nombresEspeciales ? `<p class="exp-sub" style="text-align:center">💛 Reconocimiento especial: ${nombresEspeciales}</p>` : '';
 
   return `<div class="exp-inner">
     <p class="exp-eyebrow">Navidad en familia · 2026</p>
@@ -906,6 +978,7 @@ function plantillaExport(r) {
       <div><p>🍽️ Mejor Gastronomía</p><b>${comida}</b></div>
       <div><p>🎨 Mejor Embajada</p><b>${ambiente}</b></div>
     </div>
+    ${lineaEspecial}
     <p class="exp-footer">🎄 ¡Feliz Navidad, familia! ⭐</p>
   </div>`;
 }
@@ -963,6 +1036,7 @@ function exportarPDF() {
     toast('No se pudo cargar el generador de PDF.', 'error');
     return;
   }
+  const { compiten, conVotos, especiales } = separarResultados(r);
 
   const doc = new JsPDF({ unit: 'mm', format: 'a4' });
   doc.setLineHeightFactor(1.4);
@@ -992,25 +1066,29 @@ function exportarPDF() {
   doc.setTextColor(...C.gris); doc.setFontSize(9);
   const generada = new Intl.DateTimeFormat('es-CO', { dateStyle: 'long', timeStyle: 'short', timeZone: 'America/Bogota' }).format(new Date());
   doc.text(`Generada: ${generada} (hora Colombia)`, M, y); y += 5;
-  doc.text('Puntaje final = 50% Comida & Bebida Temática + 50% Ambientación & Creatividad. Escala 1.0 a 5.0.', M, y); y += 11;
+  doc.text('Ponderación: Comida principal 30% · Postre 20% · Bebida 10% · Ambientación 20% · Creatividad y temática 20%.', M, y); y += 5;
+  doc.text('Escala 1.0 a 5.0. Desempate: comida principal, luego creatividad, luego sorteo.', M, y); y += 10;
 
-  // 1. Ranking
+  // 1. Ranking (solo las novenas que compiten)
   titulo('1. Ranking final');
-  const cols = [['#', M, 'left', 6], ['Anfitrión', M + 8, 'left', 52], ['País', M + 62, 'left', 44],
-                ['Votos', M + 120, 'right', 14], ['Comida', M + 141, 'right', 18], ['Ambient.', M + 162, 'right', 18], ['Final', W - M, 'right', 16]];
+  const cols = [['#', M, 'left', 5], ['Anfitrión', M + 6, 'left', 40], ['Temática', M + 48, 'left', 30],
+                ['Votos', M + 90, 'right', 10], ['Comida', M + 106, 'right', 14], ['Postre', M + 120, 'right', 12],
+                ['Bebida', M + 134, 'right', 12], ['Amb.', M + 148, 'right', 12], ['Creat.', M + 164, 'right', 12],
+                ['Final', W - M, 'right', 12]];
   doc.setFillColor(243, 238, 230); doc.rect(M - 2, y - 5, W - 2 * M + 4, 8, 'F');
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(...C.pino);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.setTextColor(...C.pino);
   cols.forEach(([h, x, a]) => doc.text(h, x, y, { align: a }));
   y += 8;
 
   let pos = 0;
-  r.novenas.forEach((n) => {
+  compiten.forEach((n) => {
     espacio(8);
-    const conVotos = n.votos > 0;
-    if (conVotos) pos += 1;
-    const destacado = conVotos && pos <= 3;
-    const fila = [conVotos ? String(pos) : '-', t(n.anfitrion), t(n.pais) || 'Sin registrar', String(n.votos),
-                  fmt(n.prom_comida), fmt(n.prom_ambientacion), fmt(n.puntaje)];
+    const conVoto = n.votos > 0;
+    if (conVoto) pos += 1;
+    const destacado = conVoto && pos <= 3;
+    const fila = [conVoto ? String(pos) : '-', t(n.anfitrion), t(n.pais) || 'Sin registrar', String(n.votos),
+                  fmt(n.prom_comida), fmt(n.prom_postre), fmt(n.prom_bebida),
+                  fmt(n.prom_ambientacion), fmt(n.prom_creatividad), fmt(n.puntaje)];
     doc.setFont('helvetica', destacado ? 'bold' : 'normal');
     doc.setTextColor(...(destacado ? C.rojo : C.pino));
     fila.forEach((v, j) => { const [, x, a, ancho] = cols[j]; doc.text(doc.splitTextToSize(v, ancho)[0], x, y, { align: a }); });
@@ -1019,27 +1097,36 @@ function exportarPDF() {
   });
   y += 5;
 
-  // 2. Premios especiales
+  // 2. Premios especiales y reconocimientos
   titulo('2. Premios especiales');
-  const con = r.novenas.filter((n) => n.votos > 0);
-  [['Mejor Gastronomía Internacional', mejor(con, 'prom_comida'), 'prom_comida'],
-   ['Mejor Embajada / Ambientación', mejor(con, 'prom_ambientacion'), 'prom_ambientacion']].forEach(([nombre, n, k]) => {
+  doc.setFontSize(10);
+  [['Mejor Gastronomía Internacional', mejor(conVotos, 'prom_gastronomia'), 'prom_gastronomia'],
+   ['Mejor Embajada / Ambientación', mejor(conVotos, 'prom_embajada'), 'prom_embajada']].forEach(([nombre, n, k]) => {
     espacio(13);
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(...C.rojo);
+    doc.setFont('helvetica', 'bold'); doc.setTextColor(...C.rojo);
     doc.text(nombre, M, y); y += 5;
     doc.setFont('helvetica', 'normal'); doc.setTextColor(...C.pino);
     const detalle = n ? `${t(n.pais) || '—'} · ${t(n.anfitrion)} · promedio ${fmt(n[k])}` : 'Sin votos registrados';
     doc.text(detalle, M, y);
     y += 9;
   });
+  especiales.forEach((n) => {
+    espacio(13);
+    doc.setFont('helvetica', 'bold'); doc.setTextColor(...C.rojo);
+    doc.text('Reconocimiento especial (fuera de concurso)', M, y); y += 5;
+    doc.setFont('helvetica', 'normal'); doc.setTextColor(...C.pino);
+    doc.text(`${t(n.anfitrion)} · ${t(n.pais) || 'Temática especial'} · Noche ${n.id}`, M, y);
+    y += 9;
+  });
   y += 2;
 
-  // 3. Comentarios
+  // 3. Comentarios (todas las noches)
   titulo('3. Comentarios anónimos por novena');
   [...r.novenas].sort((a, b) => a.id - b.id).forEach((n) => {
     espacio(15);
+    const cola = compite(n) ? `(${fmt(n.puntaje)})` : '(reconocimiento especial)';
     doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(...C.pino);
-    doc.text(`Noche ${n.id} · ${fechaCorta(n.fecha)} · ${t(n.anfitrion)} — ${t(n.pais) || 'Sin temática'} (${fmt(n.puntaje)})`, M, y);
+    doc.text(`Noche ${n.id} · ${fechaCorta(n.fecha)} · ${t(n.anfitrion)} — ${t(n.pais) || 'Sin temática'} ${cola}`, M, y);
     y += 6;
     doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(...C.gris);
     if (!n.comentarios.length) { doc.text('Sin comentarios.', M + 4, y); y += 8; return; }
@@ -1140,10 +1227,16 @@ function eventos() {
 }
 
 function init() {
+  if (DEMO) {
+    document.title = `[DEMO] ${document.title}`;
+    const badge = document.createElement('div');
+    badge.className = 'fixed top-2 left-2 z-50 chip chip-rojo shadow';
+    badge.textContent = `🧪 DEMO local · clave ${DEMO.clave} · PIN ${DEMO.pin}`;
+    document.body.appendChild(badge);
+  }
   if (!configurado()) $('#banner-config').classList.remove('hidden');
 
-  ratings.comida = crearRating($('#rating-comida'));
-  ratings.ambientacion = crearRating($('#rating-ambientacion'));
+  renderCriterios();
   $('#lista-paises').innerHTML = PAISES.map(([nom]) => `<option value="${esc(nom)}"></option>`).join('');
 
   eventos();

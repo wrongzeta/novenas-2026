@@ -92,7 +92,10 @@
     </section>
 
     <section aria-labelledby="t-podio">
-      <div class="section-head"><h2 id="t-podio">Podio</h2></div>
+      <div class="section-head">
+        <h2 id="t-podio">Podio</h2>
+        <p>Las tres mejores de las siete novenas que compiten.</p>
+      </div>
       <div id="podio" class="podio"></div>
     </section>
 
@@ -104,7 +107,7 @@
     <section aria-labelledby="t-ranking">
       <div class="section-head">
         <h2 id="t-ranking">Ranking Completo</h2>
-        <p>Final = 50% comida & bebida + 50% ambientación & creatividad</p>
+        <p>Comida 30% · Postre 20% · Bebida 10% · Ambientación 20% · Creatividad 20%</p>
       </div>
       <div id="ranking" class="card !p-0 overflow-x-auto"></div>
     </section>
@@ -146,24 +149,16 @@
         </label>
       </div>
 
-      <fieldset class="categoria mt-5">
-        <legend>🍽️ Comida & Bebida Temática <em>50%</em></legend>
-        <div class="flex items-center justify-between gap-3">
-          <div id="rating-comida" class="rating" data-label="Comida y bebida temática" data-output="out-comida"></div>
-          <output id="out-comida" class="rating-valor">—</output>
-        </div>
-      </fieldset>
+      <!-- Los 5 criterios se generan desde app.js (CRITERIOS) -->
+      <div id="criterios" class="mt-2"></div>
+      <p class="text-[11px] text-pino/55 mt-1">Toca la mitad izquierda de una estrella para medio punto. 1 es la nota más baja y 5 la más alta.</p>
 
-      <fieldset class="categoria mt-3">
-        <legend>🎨 Ambientación & Creatividad Temática <em>50%</em></legend>
-        <div class="flex items-center justify-between gap-3">
-          <div id="rating-ambientacion" class="rating" data-label="Ambientación y creatividad" data-output="out-ambientacion"></div>
-          <output id="out-ambientacion" class="rating-valor">—</output>
-        </div>
-      </fieldset>
-      <p class="text-[11px] text-pino/55 mt-1">Toca la mitad izquierda de una estrella para medio punto. Mínimo 1.0.</p>
+      <div class="flex items-center justify-between mt-3 px-1">
+        <span class="text-sm font-semibold">Tu nota ponderada</span>
+        <output id="voto-ponderado" class="rating-valor">—</output>
+      </div>
 
-      <div class="campo mt-5">
+      <div class="campo mt-4">
         <label for="voto-comentario">Comentario anónimo <em class="font-normal not-italic text-pino/50">(opcional)</em></label>
         <textarea id="voto-comentario" class="input min-h-[84px] resize-none" maxlength="280"
                   placeholder="Una anécdota o mensaje para leer en la Gala…"></textarea>
@@ -222,11 +217,14 @@
   <output id="toast" class="toast" aria-live="polite"></output>
   <div id="tarjeta-export" aria-hidden="true"></div>
 
-  <!-- Librerías (CDN con versión fijada · pendiente: servir desde vendor/ con SRI) -->
+  <!-- Librerías (CDN con versión fijada) -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+
+  <!-- Backend simulado: solo actúa en localhost / 127.0.0.1 (no hace falta subirlo a GitHub) -->
+  <script src="demo.js"></script>
   <script src="app.js" defer></script>
 </body>
 </html>
